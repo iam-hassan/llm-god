@@ -56,6 +56,9 @@ export function addBrowserView(
   view.webContents.setZoomFactor(1.5);
   view.webContents.loadURL(url);
 
+  // Open DevTools for debugging
+  // view.webContents.openDevTools({ mode: "detach" });
+
   views.push(view);
   return view;
 }
@@ -93,41 +96,76 @@ export function removeBrowserView(
   });
 }
 
+/**
+ * Removes all emojis and special Unicode characters from a string
+ */
+export function stripEmojis(text: string): string {
+  return text
+    // Remove emojis (emoticons, symbols, pictographs, transport symbols, flags, etc.)
+    .replace(/[\u{1F600}-\u{1F64F}]/gu, '') // Emoticons
+    .replace(/[\u{1F300}-\u{1F5FF}]/gu, '') // Misc Symbols and Pictographs
+    .replace(/[\u{1F680}-\u{1F6FF}]/gu, '') // Transport and Map
+    .replace(/[\u{1F1E0}-\u{1F1FF}]/gu, '') // Flags
+    .replace(/[\u{2600}-\u{26FF}]/gu, '')   // Misc symbols
+    .replace(/[\u{2700}-\u{27BF}]/gu, '')   // Dingbats
+    .replace(/[\u{1F900}-\u{1F9FF}]/gu, '') // Supplemental Symbols and Pictographs
+    .replace(/[\u{1FA00}-\u{1FA6F}]/gu, '') // Chess Symbols
+    .replace(/[\u{1FA70}-\u{1FAFF}]/gu, '') // Symbols and Pictographs Extended-A
+    .replace(/[\u{FE00}-\u{FE0F}]/gu, '')   // Variation Selectors
+    .replace(/[\u{200D}]/gu, '')            // Zero Width Joiner (used in emoji sequences)
+    .trim();
+}
+
 export function injectPromptIntoView(
   view: CustomBrowserView,
   prompt: string,
 ): void {
+  // Strip emojis from the prompt before injection
+  const cleanPrompt = stripEmojis(prompt);
+  
+  // Properly escape the prompt for use in template literals
+  const escapeForJS = (str: string): string => {
+    return str
+      .replace(/\\/g, '\\\\')
+      .replace(/`/g, '\\`')
+      .replace(/\$/g, '\\$')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t');
+  };
+
+  const escapedPrompt = escapeForJS(cleanPrompt);
+
   if (view.id && view.id.match("chatgpt")) {
     view.webContents.executeJavaScript(`
             (function() {
                 const inputElement = document.querySelector('#prompt-textarea > p');
                 if (inputElement) {
                     const inputEvent = new Event('input', { bubbles: true });
-                    inputElement.innerText = \`${prompt}\`;
+                    inputElement.innerText = \`${escapedPrompt}\`;
                     inputElement.dispatchEvent(inputEvent);
                 }
             })();
         `);
-  } else if (view.id && view.id.match("bard")) {
+  } else if (view.id && view.id.match("bard") || view.id && view.id.match("gemini")) {
     view.webContents.executeJavaScript(`
             {
                 var inputElement = document.querySelector(".ql-editor.textarea");
+                if (!inputElement) {
+                    inputElement = document.querySelector("rich-textarea textarea");
+                }
+                if (!inputElement) {
+                    inputElement = document.querySelector("[contenteditable='true']");
+                }
                 if (inputElement) {
                     const inputEvent = new Event('input', { bubbles: true });
-                    inputElement.value = \`${prompt}\`;
+                    if (inputElement.tagName === 'TEXTAREA') {
+                        inputElement.value = \`${escapedPrompt}\`;
+                    } else {
+                        inputElement.innerText = \`${escapedPrompt}\`;
+                    }
                     inputElement.dispatchEvent(inputEvent);
-                    inputElement.querySelector('p').textContent = \`${prompt}\`;
                 }
-            }
-        `);
-  } else if (view.id && view.id.match("perplexity")) {
-    view.webContents.executeJavaScript(`
-            var inputElement = document.querySelector('textarea[placeholder*="Ask"]');
-            if (inputElement) {
-                var nativeTextAreaValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-                nativeTextAreaValueSetter.call(inputElement, \`${prompt}\`);
-                var event = new Event('input', { bubbles: true });
-                inputElement.dispatchEvent(event);
             }
         `);
   } else if (view.id && view.id.match("claude")) {
@@ -135,7 +173,7 @@ export function injectPromptIntoView(
             {
                 var inputElement = document.querySelector('div.ProseMirror');
                 if (inputElement) {
-                    inputElement.innerHTML = \`${prompt}\`;
+                    inputElement.innerHTML = \`${escapedPrompt}\`;
                 }
             }
         `);
@@ -149,7 +187,7 @@ export function injectPromptIntoView(
                         span.classList.add("hidden");
                     }
                     var nativeTextAreaValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-                    nativeTextAreaValueSetter.call(inputElement, \`${prompt}\`);
+                    nativeTextAreaValueSetter.call(inputElement, \`${escapedPrompt}\`);
                     const inputEvent = new Event('input', { bubbles: true });
                     inputElement.dispatchEvent(inputEvent);
                 }
@@ -161,103 +199,188 @@ export function injectPromptIntoView(
                 var inputElement = document.querySelector('textarea');
                 if (inputElement) {
                     var nativeTextAreaValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-                    nativeTextAreaValueSetter.call(inputElement, \`${prompt}\`);
+                    nativeTextAreaValueSetter.call(inputElement, \`${escapedPrompt}\`);
                     const inputEvent = new Event('input', { bubbles: true });
                     inputElement.dispatchEvent(inputEvent);
                 }
             }
         `);
-  } else if (view.id && view.id.match("lmarena")) {
-    view.webContents.executeJavaScript(`
-            {
-                var inputElement = document.querySelector('textarea');
-                if (inputElement) {
-                    var nativeTextAreaValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-                    nativeTextAreaValueSetter.call(inputElement, \`${prompt}\`);
-                    const inputEvent = new Event('input', { bubbles: true });
-                    inputElement.dispatchEvent(inputEvent);
-                }
-        }
-    `);
-  }
+  } 
 }
 
 export function sendPromptInView(view: CustomBrowserView) {
   if (view.id && view.id.match("chatgpt")) {
     view.webContents.executeJavaScript(`
-            var btn = document.querySelector('button[aria-label*="Send prompt"]');
-            if (btn) {
-                btn.focus();
-                btn.disabled = false;
-                btn.click();
-            }
+            (function() {
+                var btn = document.querySelector('button[data-testid="send-button"]');
+                if (!btn) btn = document.querySelector('button[aria-label*="Send"]');
+                if (!btn) btn = document.querySelector('button[data-testid="fruitjuice-send-button"]');
+                if (!btn) {
+                    const buttons = Array.from(document.querySelectorAll('button'));
+                    btn = buttons.find(b => {
+                        const svg = b.querySelector('svg');
+                        return svg && b.closest('form') && !b.disabled;
+                    });
+                }
+
+                if (btn) {
+                    btn.disabled = false;
+                    btn.click();
+                }
+            })();
         `);
-  } else if (view.id && view.id.match("bard")) {
-    view.webContents.executeJavaScript(`{
-      var btn = document.querySelector("button[aria-label*='Send message']");
-      if (btn) {
-        btn.setAttribute("aria-disabled", "false");
-        btn.focus();
-        btn.click();
-      }
-    }`);
-  } else if (view.id && view.id.match("perplexity")) {
+  } else if (view.id && view.id.match("bard") || view.id && view.id.match("gemini")) {
     view.webContents.executeJavaScript(`
-                {
-        var buttons = Array.from(document.querySelectorAll('button.bg-super'));
-        if (buttons[0]) {
-          var buttonsWithSvgPath = buttons.filter(button => button.querySelector('svg path'));
-          var button = buttonsWithSvgPath[buttonsWithSvgPath.length - 1];
-          button.click();
+      (function() {
+        var btn = document.querySelector("button[aria-label*='Send message']");
+        if (!btn) btn = document.querySelector("button[aria-label*='Send']");
+        if (!btn) btn = document.querySelector("button[mattooltip*='Send']");
+        if (!btn) btn = document.querySelector("button.send-button");
+        if (!btn) {
+          const textarea = document.querySelector('rich-textarea, textarea, [contenteditable="true"]');
+          if (textarea) {
+            const form = textarea.closest('form');
+            if (form) {
+              const buttons = form.querySelectorAll('button');
+              btn = Array.from(buttons).find(b => {
+                const svg = b.querySelector('svg');
+                return svg && !b.disabled;
+              });
+            }
+          }
         }
-      }
-                `);
+
+        if (btn) {
+          btn.setAttribute("aria-disabled", "false");
+          btn.disabled = false;
+          btn.click();
+        }
+      })();
+    `);
   } else if (view.id && view.id.match("claude")) {
-    view.webContents.executeJavaScript(`{
-    var btn = document.querySelector("button[aria-label*='Send message']");
-    if (!btn) var btn = document.querySelector('button:has(div svg)');
-    if (!btn) var btn = document.querySelector('button:has(svg)');
-    if (btn) {
-      btn.focus();
-      btn.disabled = false;
-      btn.click();
-    }
-  }`);
+    view.webContents.executeJavaScript(`
+      (function() {
+        var btn = document.querySelector("button[aria-label*='Send message']");
+        if (!btn) btn = document.querySelector("button[aria-label*='Send Message']");
+        if (!btn) btn = document.querySelector('button:has(div svg)');
+        if (!btn) btn = document.querySelector('button:has(svg)');
+        if (!btn) {
+          const inputArea = document.querySelector('[contenteditable="true"]');
+          if (inputArea) {
+            const container = inputArea.closest('div[class*="composer"]') || inputArea.closest('form') || inputArea.parentElement;
+            if (container) {
+              const buttons = container.querySelectorAll('button');
+              btn = Array.from(buttons).find(b => {
+                const svg = b.querySelector('svg');
+                return svg && !b.disabled;
+              });
+            }
+          }
+        }
+
+        if (btn) {
+          btn.disabled = false;
+          btn.click();
+        }
+      })();
+    `);
   } else if (view.id && view.id.match("grok")) {
     view.webContents.executeJavaScript(`
-        {
+      (function() {
+        const textarea = document.querySelector('textarea');
         var btn = document.querySelector('button[aria-label*="Submit"]');
-        if (btn) {
-            btn.focus();
-            btn.disabled = false;
-            btn.click();
-          } else {
-            console.log("Element not found");
+        if (!btn) btn = document.querySelector('button[aria-label*="Send"]');
+        if (!btn) btn = document.querySelector('button[data-testid="send-button"]');
+        if (!btn && textarea) {
+          const form = textarea.closest('form');
+          if (form) {
+            const buttons = form.querySelectorAll('button');
+            btn = Array.from(buttons).find(b => {
+              const svg = b.querySelector('svg');
+              return svg && !b.disabled;
+            });
           }
-      }`);
+        }
+
+        if (btn) {
+          btn.disabled = false;
+          btn.click();
+
+          setTimeout(() => {
+            const clickEvent = new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              view: window
+            });
+            btn.dispatchEvent(clickEvent);
+          }, 50);
+
+          if (textarea) {
+            setTimeout(() => {
+              const enterEvent = new KeyboardEvent('keydown', {
+                key: 'Enter',
+                code: 'Enter',
+                keyCode: 13,
+                bubbles: true,
+                cancelable: true
+              });
+              textarea.dispatchEvent(enterEvent);
+            }, 100);
+          }
+        }
+      })();
+    `);
   } else if (view.id && view.id.match("deepseek")) {
     view.webContents.executeJavaScript(`
-        {
-        var buttons = Array.from(document.querySelectorAll('div[role="button"]'));
-        var btn = buttons[2]
-        if (btn) {
-            btn.focus();
-            btn.click();
-          } else {
-            console.log("Element not found");
+      (function() {
+        var btn = null;
+        const textarea = document.querySelector('textarea');
+
+        if (textarea) {
+          let container = textarea.parentElement;
+          while (container && !container.querySelector('div.ds-icon-button[role="button"]')) {
+            container = container.parentElement;
+            if (container === document.body) break;
           }
-    }`);
-  } else if (view.id && view.id.match("lmarena")) {
-    view.webContents.executeJavaScript(`
-        {
-        var btn = document.querySelector('button[type="submit"]');
-        if (btn) {
-            btn.focus();
-            btn.disabled = false;
-            btn.click();
-          } else {
-            console.log("Element not found");
+
+          if (container) {
+            const buttons = Array.from(container.querySelectorAll('div.ds-icon-button[role="button"]'));
+            const textareaRect = textarea.getBoundingClientRect();
+
+            const candidateButtons = buttons
+              .map(b => {
+                const btnRect = b.getBoundingClientRect();
+                const isDisabled = b.getAttribute('aria-disabled') === 'true';
+                const hasSVG = !!b.querySelector('svg');
+                const distance = Math.abs(btnRect.top - textareaRect.top) + Math.abs(btnRect.left - textareaRect.left);
+                const isNearby = distance < 700;
+                const hasDirectFileInput = b.querySelector('input[type="file"]') !== null;
+
+                return {
+                  button: b,
+                  rect: btnRect,
+                  isDisabled,
+                  hasSVG,
+                  distance,
+                  isNearby,
+                  hasDirectFileInput
+                };
+              })
+              .filter(info => info.hasSVG && !info.isDisabled && info.isNearby && !info.hasDirectFileInput);
+
+            if (candidateButtons.length > 0) {
+              btn = candidateButtons.reduce((rightmost, current) => {
+                return current.rect.left > rightmost.rect.left ? current : rightmost;
+              }).button;
+            }
           }
-    }`);
+        }
+
+        if (btn) {
+          btn.setAttribute('aria-disabled', 'false');
+          btn.click();
+        }
+      })();
+    `);
   }
 }
