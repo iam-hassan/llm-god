@@ -1,8 +1,3 @@
-<!-- imported-from-upstream -->
-**Originally created by [@czhou578](https://github.com/czhou578) in [czhou578/llm-god](https://github.com/czhou578/llm-god).** Imported under the **MIT** license with the original commit history, license, and credits preserved.
-
----
-
 # LLM-God (Your Quick AI Browser)
 
 ## Screenshot
